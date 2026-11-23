@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: 插件构建 · Maven / JDK 17
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+
+      - name: 编译打包
+        run: mvn -B -ntp -DskipTests package
+
+      - name: 校验产物
+        run: |
+          set -e
+          ls -lh oauth/target/nm-plugin-oauth-*.jar
+          ls -lh register/target/nm-plugin-register-*.jar
+          ls -lh turnstile/target/nm-plugin-turnstile-*.jar
+
+      - name: 上传插件 jar
+        uses: actions/upload-artifact@v4
+        with:
+          name: nm-plugins
+          path: |
+            oauth/target/nm-plugin-oauth-*.jar
+            register/target/nm-plugin-register-*.jar
+            turnstile/target/nm-plugin-turnstile-*.jar
+          if-no-files-found: error
+          retention-days: 7

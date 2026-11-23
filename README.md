@@ -1,0 +1,62 @@
+# NM Account Plugins
+
+NM Account 的**插件集合**仓库：包含插件 SDK 契约与三个官方插件实现。
+宿主程序（核心仓库）只负责账户、会话与插件装载，业务能力全部由这里的插件提供。
+
+- 宿主仓库：<https://github.com/NanmoWeb/nm-account>
+- 相邻仓库：Halo 注册门禁插件 <https://github.com/NanmoWeb/halo-plugin-oauth-register>
+
+## 模块
+
+| 目录 | artifactId | 版本 | 说明 |
+|---|---|---|---|
+| `sdk/` | `nm-plugin-api` | 1.0.0-SNAPSHOT | 纯契约：`Plugin` / `PluginContext` / 扩展点 / `SecretCipher` |
+| `oauth/` | `nm-plugin-oauth` | **1.1.0** | OAuth 2.0 授权服务器：授权码 + **PKCE** + **OIDC** |
+| `register/` | `nm-plugin-register` | 1.2.0 | 注册实现：借书证号校验、查重、账号创建 |
+| `turnstile/` | `nm-plugin-turnstile` | 1.0.0 | Cloudflare Turnstile 注册前置守卫 |
+
+## 构建
+
+```bash
+mvn -DskipTests package
+# 产物
+#   oauth/target/nm-plugin-oauth-1.1.0.jar
+#   register/target/nm-plugin-register-1.2.0.jar
+#   turnstile/target/nm-plugin-turnstile-1.0.0.jar
+```
+
+部署：把上述三个 jar 放进宿主的 `plugins/` 目录并重启（宿主用
+`URLClassLoader` + `ServiceLoader` 装载，不重启不生效）。
+
+## 关于 `sdk/`
+
+`sdk/` 是宿主仓库 `nm-account-plugin-api` 的**同源副本**，目的是让本仓库能独立构建
+（私有仓库之间不做跨仓库构件依赖，避免引入 GitHub Packages 的鉴权与网络耦合）。
+
+修改契约的正确姿势：
+
+1. 先在 **宿主仓库** 改 `nm-account-plugin-api`（它是契约的唯一权威来源）；
+2. 回到本仓库执行同步脚本：
+
+   ```bash
+   ./scripts/sync-sdk.sh ../nm-account
+   ```
+
+3. 检查 `git diff sdk/` 后一并提交。
+
+> 两份代码若不一致，运行时插件与宿主可能因方法签名不符抛
+> `AbstractMethodError`/`NoSuchMethodError`。CI 会在构建前提示 `sdk/` 与插件是否匹配。
+
+## OAuth 插件 v1.1.0 变更
+
+- **PKCE（RFC 7636）**：支持 `S256` 与 `plain`；`client_type=public` 的客户端**强制** PKCE，
+  令牌端点对公共客户端免 `client_secret`。
+- **OIDC**：新增 `/.well-known/openid-configuration`、`/.well-known/jwks.json`；
+  当 scope 含 `openid` 时令牌端点返回 RS256 签名的 `id_token`（含 `sub/iss/aud/exp/iat/nonce`）。
+- **签名密钥**：RSA 2048 自动生成，私钥以 `SecretCipher`（AES-GCM）加密后存
+  `oauth_signing_key` 表，随数据库备份保留，不受部署目录变化影响。
+- 表结构变更见宿主仓库 `schema.sql`（幂等 `ADD COLUMN IF NOT EXISTS`）。
+
+## CI
+
+`.github/workflows/ci.yml`：JDK 17 + Maven 构建全部模块，上传插件 jar。
