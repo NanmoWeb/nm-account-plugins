@@ -6,15 +6,26 @@ package com.nm.plugin.api;
  * <p>注册模块以插件/脚本方式实现。核心模块暴露 <code>POST /api/register</code>，
  * 内部委托给本接口的实现；未加载任何实现时返回"注册模块未启用"。</p>
  *
- * <p>注册要求：不填邮箱；提供真实姓名；二选一提供学生证号或借书证号
- * （学生证号功能尚未完工；借书证号须为 9 位数字：4 位届数 + 2 位班级 + 2 位学号 + 1 位校验码）。</p>
+ * <p>注册要求：不填邮箱；提供真实姓名；二选一提供学籍号或借书证号：</p>
+ * <ul>
+ *   <li>学籍号：18 位数字（11 位固定前缀 + 3 位级数 + 2 位班级 + 2 位班内序号），
+ *       必须同时提供性别，用于校验末四位的取值范围；</li>
+ *   <li>借书证号：9 位数字（4 位届数 + 2 位班级 + 2 位序号 + 1 位校验码）。</li>
+ * </ul>
+ *
+ * <p>两种证件都会派生出 8 位学号（借书证号去掉校验位），作为学生的业务主键。</p>
  */
 public interface RegistrationHandler {
 
     /** 证件类型：借书证号。 */
     String CARD_TYPE_LIBRARY = "library";
-    /** 证件类型：学生证号。 */
+    /** 证件类型：学籍号（2026 级起开放）。 */
     String CARD_TYPE_STUDENT = "student";
+
+    /** 性别取值：男。 */
+    String GENDER_MALE = "male";
+    /** 性别取值：女。 */
+    String GENDER_FEMALE = "female";
 
     /**
      * 执行用户注册。
@@ -32,10 +43,19 @@ public interface RegistrationHandler {
      * @param realName   真实姓名
      * @param cardType   证件类型：{@link #CARD_TYPE_LIBRARY} 或 {@link #CARD_TYPE_STUDENT}
      * @param cardNumber 证件号
+     * @param gender     性别：{@link #GENDER_MALE} / {@link #GENDER_FEMALE}；
+     *                   学籍号注册时必填，借书证号注册时可为 null（由序号推断）
      * @param turnstileToken 可选：Cloudflare Turnstile 校验令牌（未启用时为 null）
      */
     record RegistrationRequest(String username, String password, String realName,
-                               String cardType, String cardNumber, String turnstileToken) {
+                               String cardType, String cardNumber, String gender,
+                               String turnstileToken) {
+
+        /** 兼容不含性别的旧调用方。 */
+        public RegistrationRequest(String username, String password, String realName,
+                                   String cardType, String cardNumber, String turnstileToken) {
+            this(username, password, realName, cardType, cardNumber, null, turnstileToken);
+        }
     }
 
     /** 注册结果。 */

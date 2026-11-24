@@ -1,6 +1,8 @@
 package com.nm.plugin.register;
 
 import java.sql.PreparedStatement;
+import java.util.List;
+import java.util.Map;
 
 import com.nm.plugin.api.Plugin;
 import com.nm.plugin.api.PluginContext;
@@ -13,30 +15,65 @@ import org.springframework.jdbc.support.KeyHolder;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 
 /**
- * 注册模块插件 —— 借书证号校验 + 账号创建。
+ * 注册模块插件 —— 学籍号 / 借书证号校验 + 账号创建。
  *
- * <p>注册要求：用户名 / 密码 / 真实姓名 + 二选一证件：</p>
+ * <h3>学籍号（19 位数字）</h3>
+ * <pre>
+ *   31010420083 | 2026 | 0001
+ *   └─ 固定前缀(11)┘ └级数(4)┘ └全班顺次序号(4)┘
+ * </pre>
  * <ul>
- *   <li>学生证号：功能尚未完工，直接提示；</li>
- *   <li>借书证号：9 位纯数字 —— 前 4 位届数（仅支持 2029）、
- *       中间 4 位班级(01-10) + 学号(2 位)、末位校验码。
- *       校验码算法参考项目方提供的参考实现：
- *       {@code (2 + 8*d5 + 9*d6 + 8*d7 + 9*d8 + gd) % 10}，其中
- *       d5/d6 为班级两位、d7/d8 为学号两位、gd = 学号首位 &gt;= 5 ? 0 : 1。</li>
+ *   <li>级数 + 3 = 借书证届数（2026 级 → 2029 届）；</li>
+ *   <li>末四位是<b>全班顺次序号</b>：学号 0101 的同学对应 0001，按学号升序连续排下去
+ *       （先各班男生 01–50，再各班女生 51–99），由 {@code nm_class_roster} 的人数推算；</li>
+ *   <li>学号（借书证号中间 4 位）= 班级(2) + 班内序号(2)，由顺次序号反查得到；</li>
+ *   <li>必须同时提供性别，与反查出的性别比对，不一致则拒绝。</li>
  * </ul>
  *
- * <p>校验全部通过后写入 nm_user 表（BCrypt 密码哈希），同一借书证号仅可注册一次。</p>
+ * <h3>借书证号（9 位数字）</h3>
+ * <pre>
+ *   2029 | 01 | 23 | 5
+ *   └届数┘ └班┘ └序号┘ └校验位┘
+ * </pre>
+ * <p>校验位：{@code (2 + 8*d5 + 9*d6 + 8*d7 + 9*d8 + gd) % 10}，
+ * 其中 gd = 序号首位 &ge; 5 ? 0 : 1（即女生取 0、男生取 1）。</p>
+ *
+ * <h3>派生学号</h3>
+ * <p>两种证件都会算出 8 位「学号」= 届数(4) + 班级(2) + 序号(2)，即借书证号去掉校验位。
+ * 该值写入 {@code nm_user.student_no} 并建唯一索引，作为学生的业务主键：
+ * 同一名学生无论用学籍号还是借书证号注册，都只会成功一次。</p>
  */
 public class RegisterPlugin implements Plugin {
 
-    /** 仅支持的届数前缀。 */
-    private static final String GRADE_PREFIX = "2029";
+    /** 借书证届数默认值（可由插件配置 plugins.register.cohort 覆盖）。 */
+    private static final String DEFAULT_COHORT = "2029";
+
+    /** 级数 → 届数的偏移量：2026 级 = 2029 届。 */
+    private static final int GRADE_TO_COHORT_OFFSET = 3;
+
+    /** 学籍号默认前缀（11 位，可由插件配置 plugins.register.student-prefix 覆盖）。 */
+    private static final String DEFAULT_STUDENT_PREFIX = "31010420083";
+
+    /** 学籍号总长度：11（前缀）+ 4（级数）+ 4（全班顺次序号）。 */
+    private static final int STUDENT_NO_LENGTH = 19;
+
+    /** 级数与顺次序号在学籍号中的起始下标（固定前缀 11 位之后）。 */
+    private static final int GRADE_START = 11;
+    private static final int ORDINAL_START = 15;
+
+    /** 男生序号上界（51 起为女生）。 */
+    private static final int MALE_SEQ_MAX = 50;
 
     /** 证件号重复注册的统一提示（前端据此定位到证件号输入框）。 */
-    private static final String DUPLICATE_CARD_MESSAGE = "该借书证号已被注册，不能重复注册；如忘记密码请联系管理员";
+    private static final String DUPLICATE_MESSAGE =
+            "该证件号已被注册，不能重复注册；如忘记密码请联系管理员";
 
     private JdbcTemplate jdbc;
     private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
+
+    /** 生效的届数与学籍号前缀（可在 application.yml 的 plugins.register 下配置，便于每年切换）。 */
+    private String cohortPrefix = DEFAULT_COHORT;
+    private String studentPrefix = DEFAULT_STUDENT_PREFIX;
 
     @Override
     public String id() {
@@ -50,27 +87,40 @@ public class RegisterPlugin implements Plugin {
 
     @Override
     public String version() {
-        return "1.2.0";
+        return "1.3.0";
     }
 
     @Override
     public void init(PluginContext ctx) {
         this.jdbc = new JdbcTemplate(ctx.getDataSource());
-        ctx.registerExtension(RegistrationHandler.class, new LibraryCardRegistrationHandler());
-        ctx.log("注册模块插件已挂载（借书证号校验 + 账号创建）");
+        String cohort = ctx.getConfig().get("cohort");
+        if (cohort != null && cohort.matches("\\d{4}")) {
+            this.cohortPrefix = cohort;
+        }
+        String prefix = ctx.getConfig().get("student-prefix");
+        if (prefix != null && prefix.matches("\\d{11}")) {
+            this.studentPrefix = prefix;
+        }
+        ctx.registerExtension(RegistrationHandler.class, new StudentRegistrationHandler());
+        ctx.log("注册模块插件已挂载（学籍号 + 借书证号校验，派生 8 位学号；届数="
+                + cohortPrefix + "，学籍号前缀=" + studentPrefix + "）");
     }
 
-    /** 借书证号注册实现。 */
-    class LibraryCardRegistrationHandler implements RegistrationHandler {
+    /** 校验通过后派生出的身份信息。 */
+    private record Derived(String studentNo, String cardNumber, int classNo, int seq, String gender) {
+    }
+
+    /** 注册实现：学籍号与借书证号共用一套派生与查重逻辑。 */
+    class StudentRegistrationHandler implements RegistrationHandler {
 
         @Override
         public RegistrationResult register(RegistrationRequest req) {
-            // ---- 基本字段 ----
             String username = trim(req.username());
             String password = req.password();
             String realName = trim(req.realName());
             String cardType = trim(req.cardType());
             String cardNumber = trim(req.cardNumber());
+            String gender = normalizeGender(trim(req.gender()));
 
             if (username == null || !username.matches("[A-Za-z0-9_]{3,32}")) {
                 return RegistrationResult.fail("用户名须为 3-32 位字母、数字或下划线");
@@ -82,28 +132,44 @@ public class RegisterPlugin implements Plugin {
                 return RegistrationResult.fail("请填写真实姓名");
             }
 
-            // ---- 证件二选一 ----
+            // ---- 按证件类型派生身份信息 ----
+            Derived derived;
             if (CARD_TYPE_STUDENT.equals(cardType)) {
-                return RegistrationResult.fail("该功能尚未完工，请使用借书证号注册");
-            }
-            if (!CARD_TYPE_LIBRARY.equals(cardType)) {
-                return RegistrationResult.fail("请选择学生证号或借书证号");
+                if (gender == null) {
+                    return RegistrationResult.fail("请选择性别");
+                }
+                Derived candidate;
+                try {
+                    candidate = deriveFromStudentNo(cardNumber, gender);
+                } catch (IllegalArgumentException ex) {
+                    return RegistrationResult.fail(ex.getMessage());
+                }
+                derived = candidate;
+            } else if (CARD_TYPE_LIBRARY.equals(cardType)) {
+                String error = validateLibraryCard(cardNumber);
+                if (error != null) {
+                    return RegistrationResult.fail(error);
+                }
+                String inferred = inferGenderFromSeq(Integer.parseInt(cardNumber.substring(6, 8)));
+                if (gender != null && !gender.equals(inferred)) {
+                    return RegistrationResult.fail("该借书证号的序号与所选性别不符");
+                }
+                derived = buildDerived(cardNumber.substring(0, 8), inferred);
+                String problem = validateRoster(derived);
+                if (problem != null) {
+                    return RegistrationResult.fail(problem);
+                }
+            } else {
+                return RegistrationResult.fail("请选择学籍号或借书证号");
             }
 
-            // ---- 借书证号校验 ----
-            String error = validateLibraryCard(cardNumber);
-            if (error != null) {
-                return RegistrationResult.fail(error);
-            }
-
-            // ---- 查重（不区分用户名大小写，避免 Admin/admin 绕过） ----
+            // ---- 查重 ----
             if (!jdbc.queryForList(
                     "SELECT 1 FROM nm_user WHERE lower(username) = lower(?)", username).isEmpty()) {
                 return RegistrationResult.fail("用户名已被占用，请更换一个");
             }
-            // ---- 查重（借书证号/证件号全局唯一，已使用过的号码一律拒绝） ----
-            if (isCardNumberUsed(cardNumber)) {
-                return RegistrationResult.fail(DUPLICATE_CARD_MESSAGE);
+            if (isStudentNoUsed(derived.studentNo()) || isCardNumberUsed(derived.cardNumber())) {
+                return RegistrationResult.fail(DUPLICATE_MESSAGE);
             }
 
             // ---- 创建账号 ----
@@ -113,20 +179,23 @@ public class RegisterPlugin implements Plugin {
                     // 显式指定返回列 id：PostgreSQL 下 RETURN_GENERATED_KEYS 会返回全部列，
                     // 导致 keyHolder.getKey() 抛 "single key expected" 异常
                     PreparedStatement ps = con.prepareStatement(
-                            "INSERT INTO nm_user(username, password_hash, real_name, card_type, card_number, role) "
-                                    + "VALUES (?,?,?,?,?,'user')",
+                            "INSERT INTO nm_user(username, password_hash, real_name, card_type, "
+                                    + "card_number, student_no, gender, role) "
+                                    + "VALUES (?,?,?,?,?,?,?,'user')",
                             new String[] {"id"});
                     ps.setString(1, username);
                     ps.setString(2, encoder.encode(password));
                     ps.setString(3, realName);
-                    ps.setString(4, CARD_TYPE_LIBRARY);
-                    ps.setString(5, cardNumber);
+                    ps.setString(4, cardType);
+                    ps.setString(5, derived.cardNumber());
+                    ps.setString(6, derived.studentNo());
+                    ps.setString(7, derived.gender());
                     return ps;
                 }, keyHolder);
             } catch (DuplicateKeyException ex) {
-                // 并发注册时唯一约束兜底：先判定是证件号还是用户名冲突
-                if (isCardNumberUsed(cardNumber)) {
-                    return RegistrationResult.fail(DUPLICATE_CARD_MESSAGE);
+                // 并发注册时唯一约束兜底：先判定是学号/证件号还是用户名冲突
+                if (isStudentNoUsed(derived.studentNo()) || isCardNumberUsed(derived.cardNumber())) {
+                    return RegistrationResult.fail(DUPLICATE_MESSAGE);
                 }
                 return RegistrationResult.fail("用户名已被占用，请更换一个");
             }
@@ -136,37 +205,210 @@ public class RegisterPlugin implements Plugin {
                     "注册成功，请前往登录");
         }
 
+        /* ---------------- 学籍号 ---------------- */
+
+        /**
+         * 学籍号 → 派生信息。
+         *
+         * <p>末四位是全班顺次序号，需要借助花名册反查班级与班内序号：
+         * 序号 1 = 学号 0101，按「各班男生 → 各班女生」的学号升序连续编下去。</p>
+         *
+         * @throws IllegalArgumentException 校验失败，message 为面向用户的提示
+         */
+        private Derived deriveFromStudentNo(String studentNo, String gender) {
+            if (studentNo == null || !studentNo.matches("\\d{" + STUDENT_NO_LENGTH + "}")) {
+                throw new IllegalArgumentException("学籍号须为 " + STUDENT_NO_LENGTH + " 位数字");
+            }
+            if (!studentNo.startsWith(studentPrefix)) {
+                throw new IllegalArgumentException("学籍号前缀不正确，应以 " + studentPrefix + " 开头");
+            }
+            int gradeYear;
+            int ordinal;
+            try {
+                gradeYear = Integer.parseInt(studentNo.substring(GRADE_START, GRADE_START + 4));
+                ordinal = Integer.parseInt(studentNo.substring(ORDINAL_START, ORDINAL_START + 4));
+            } catch (NumberFormatException ex) {
+                throw new IllegalArgumentException("学籍号格式不正确");
+            }
+            int cohort = gradeYear + GRADE_TO_COHORT_OFFSET;
+            if (!String.valueOf(cohort).equals(cohortPrefix)) {
+                throw new IllegalArgumentException(
+                        "暂不开放：学籍号中的级数须为 " + (Integer.parseInt(cohortPrefix) - GRADE_TO_COHORT_OFFSET)
+                                + "（" + cohortPrefix + " 届）");
+            }
+            if (ordinal < 1) {
+                throw new IllegalArgumentException("学籍号末四位应为全班顺次序号（从 0001 开始）");
+            }
+            Slot slot = resolveSlot(gradeYear, ordinal);
+            if (slot == null) {
+                throw slotError(gradeYear, ordinal);
+            }
+            if (!gender.equals(slot.gender())) {
+                throw new IllegalArgumentException("该学籍号对应 " + slot.classNo() + " 班序号 "
+                        + slot.seq() + "（" + ("male".equals(slot.gender()) ? "男生" : "女生")
+                        + "），与所选性别不符");
+            }
+            String studentNo8 = String.format("%s%02d%02d", cohortPrefix, slot.classNo(), slot.seq());
+            return new Derived(studentNo8, studentNo8 + checkDigit(studentNo8),
+                    slot.classNo(), slot.seq(), slot.gender());
+        }
+
+        /** 顺次序号越界 / 花名册缺失时的异常（花名册缺失给出可操作建议）。 */
+        private IllegalArgumentException slotError(int gradeYear, int ordinal) {
+            Integer total = totalStudents(gradeYear);
+            if (total == null) {
+                return new IllegalArgumentException(
+                        gradeYear + " 级的班级人数尚未登记，暂无法用学籍号注册，请改用借书证号或联系管理员");
+            }
+            return new IllegalArgumentException("学籍号末四位超出本届范围：应为 0001–"
+                    + String.format("%04d", total) + "（收到 " + String.format("%04d", ordinal) + "）");
+        }
+
+        /** 该级数在册学生总数；花名册缺失返回 null。 */
+        private Integer totalStudents(int gradeYear) {
+            List<Map<String, Object>> rows = jdbc.queryForList(
+                    "SELECT coalesce(sum(male_count + female_count), 0) AS total "
+                            + "FROM nm_class_roster WHERE grade_year = ?", gradeYear);
+            if (rows.isEmpty()) {
+                return null;
+            }
+            Number total = (Number) rows.get(0).get("total");
+            return total == null ? null : total.intValue();
+        }
+
+        /** 学号槽位：顺次序号反查出的班级 / 班内序号 / 性别。 */
+        private record Slot(int classNo, int seq, String gender) {
+        }
+
+        /**
+         * 顺次序号（1 起）→ 班级/班内序号/性别。
+         *
+         * <p>排序规则与学号升序一致：按班级依次排「男生 01–M」再「女生 51–(50+F)」。
+         * 花名册缺失或序号越界返回 null。</p>
+         */
+        private Slot resolveSlot(int gradeYear, int ordinal) {
+            List<Map<String, Object>> rows = jdbc.queryForList(
+                    "SELECT class_no, male_count, female_count FROM nm_class_roster "
+                            + "WHERE grade_year = ? ORDER BY class_no", gradeYear);
+            int cursor = 0;
+            for (Map<String, Object> row : rows) {
+                int classNo = ((Number) row.get("class_no")).intValue();
+                int maleCount = ((Number) row.get("male_count")).intValue();
+                int femaleCount = ((Number) row.get("female_count")).intValue();
+                if (ordinal <= cursor + maleCount) {
+                    return new Slot(classNo, ordinal - cursor, "male");
+                }
+                cursor += maleCount;
+                if (ordinal <= cursor + femaleCount) {
+                    return new Slot(classNo, MALE_SEQ_MAX + (ordinal - cursor), "female");
+                }
+                cursor += femaleCount;
+            }
+            return null;
+        }
+
+        /** 借书证号（9 位）校验：届数 / 班级 / 校验位。 */
+        private String validateLibraryCard(String code) {
+            if (code == null || !code.matches("\\d{9}")) {
+                return "请输入 9 位数字";
+            }
+            if (!code.startsWith(cohortPrefix)) {
+                return "暂不开放：目前仅支持 " + cohortPrefix + " 届自助注册";
+            }
+            int cls = Integer.parseInt(code.substring(4, 6));
+            if (cls < 1 || cls > 10) {
+                return "班级仅支持 01-10 班";
+            }
+            String base8 = code.substring(0, 8);
+            if (code.charAt(8) - '0' != checkDigit(base8)) {
+                return "卡号不正确";
+            }
+            return null;
+        }
+
+        /**
+         * 借书证 8 位基数 → 派生信息（校验位按算法补回，性别由序号推断）。
+         */
+        private Derived buildDerived(String base8, String gender) {
+            int classNo = Integer.parseInt(base8.substring(4, 6));
+            int seq = Integer.parseInt(base8.substring(6, 8));
+            return new Derived(base8, base8 + checkDigit(base8), classNo, seq, gender);
+        }
+
+        /* ---------------- 花名册校验 ---------------- */
+
+        /**
+         * 校验序号是否落在该班该性别的人数范围内。
+         *
+         * <p>级数从派生学号的前 4 位（届数）反推。若该级数/班级没有登记花名册（例如未来年级），
+         * 只做结构性校验（男 01-50、女 51-99）。</p>
+         */
+        private String validateRoster(Derived derived) {
+            int cohort = Integer.parseInt(derived.studentNo().substring(0, 4));
+            int gradeYear = cohort - GRADE_TO_COHORT_OFFSET;
+            List<Map<String, Object>> rows = jdbc.queryForList(
+                    "SELECT male_count, female_count FROM nm_class_roster "
+                            + "WHERE grade_year = ? AND class_no = ?",
+                    gradeYear, derived.classNo());
+            if (rows.isEmpty()) {
+                return null;
+            }
+            int maleCount = ((Number) rows.get(0).get("male_count")).intValue();
+            int femaleCount = ((Number) rows.get(0).get("female_count")).intValue();
+            if (GENDER_MALE.equals(derived.gender())) {
+                if (derived.seq() > maleCount) {
+                    return derived.classNo() + " 班男生人数为 " + maleCount
+                            + "，序号不能超过 " + maleCount;
+                }
+            } else {
+                int femaleMax = MALE_SEQ_MAX + femaleCount;
+                if (derived.seq() > femaleMax) {
+                    return derived.classNo() + " 班女生人数为 " + femaleCount
+                            + "，序号不能超过 " + femaleMax;
+                }
+            }
+            return null;
+        }
+
+        /* ---------------- 工具 ---------------- */
+
+        /** 8 位基数的校验位：{@code (2 + 8*d5 + 9*d6 + 8*d7 + 9*d8 + gd) % 10}。 */
+        private int checkDigit(String base8) {
+            int d5 = base8.charAt(4) - '0';
+            int d6 = base8.charAt(5) - '0';
+            int d7 = base8.charAt(6) - '0';
+            int d8 = base8.charAt(7) - '0';
+            int gd = d7 >= 5 ? 0 : 1;
+            return (2 + 8 * d5 + 9 * d6 + 8 * d7 + 9 * d8 + gd) % 10;
+        }
+
+        /** 序号 ≥ 51 视为女生。 */
+        private String inferGenderFromSeq(int seq) {
+            return seq > MALE_SEQ_MAX ? GENDER_FEMALE : GENDER_MALE;
+        }
+
+        private String normalizeGender(String gender) {
+            if (gender == null) {
+                return null;
+            }
+            return switch (gender.toLowerCase()) {
+                case "male", "m", "男" -> GENDER_MALE;
+                case "female", "f", "女" -> GENDER_FEMALE;
+                default -> null;
+            };
+        }
+
+        /** 该校内学号是否已被使用（学生唯一性以此为准）。 */
+        private boolean isStudentNoUsed(String studentNo) {
+            return !jdbc.queryForList(
+                    "SELECT 1 FROM nm_user WHERE student_no = ?", studentNo).isEmpty();
+        }
+
         /** 该证件号是否已被使用（不论证件类型）。 */
         private boolean isCardNumberUsed(String cardNumber) {
             return !jdbc.queryForList(
                     "SELECT 1 FROM nm_user WHERE card_number = ? AND card_number IS NOT NULL",
                     cardNumber).isEmpty();
-        }
-
-        /** 校验借书证号；通过返回 null，否则返回错误提示（与前端文案一致）。 */
-        private String validateLibraryCard(String code) {
-            if (code == null || !code.matches("\\d{9}")) {
-                return "请输入 9 位数字";
-            }
-            if (!code.startsWith(GRADE_PREFIX)) {
-                return "暂不开放：目前仅支持 2029 届自助注册";
-            }
-            int[] d = new int[9];
-            for (int i = 0; i < 9; i++) {
-                d[i] = code.charAt(i) - '0';
-            }
-            // 班级：第 5-6 位（索引 4/5），仅支持 01-10 班
-            int cls = d[4] * 10 + d[5];
-            if (cls < 1 || cls > 10) {
-                return "班级仅支持 01-10 班";
-            }
-            // 校验码：第 9 位（索引 8）
-            int gd = d[6] >= 5 ? 0 : 1;
-            int expected = (2 + 8 * d[4] + 9 * d[5] + 8 * d[6] + 9 * d[7] + gd) % 10;
-            if (d[8] != expected) {
-                return "卡号不正确";
-            }
-            return null;
         }
 
         private static String trim(String s) {
