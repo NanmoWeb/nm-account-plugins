@@ -12,7 +12,7 @@ NM Account 的**插件集合**仓库：包含插件 SDK 契约与三个官方插
 |---|---|---|---|
 | `sdk/` | `nm-plugin-api` | 1.0.0-SNAPSHOT | 纯契约：`Plugin` / `PluginContext` / 扩展点 / `SecretCipher` |
 | `oauth/` | `nm-plugin-oauth` | **1.1.0** | OAuth 2.0 授权服务器：授权码 + **PKCE** + **OIDC** |
-| `register/` | `nm-plugin-register` | **1.3.0** | 注册实现：学籍号 / 借书证号校验、派生 8 位学号、查重、账号创建 |
+| `register/` | `nm-plugin-register` | **1.4.0** | 注册实现：学籍号**后六位** / 借书证号校验、派生 8 位学号、查重、账号创建；证件号错误统一提示 |
 | `turnstile/` | `nm-plugin-turnstile` | 1.0.0 | Cloudflare Turnstile 注册前置守卫 |
 
 ## 构建
