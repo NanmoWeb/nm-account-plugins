@@ -60,7 +60,7 @@ public class OAuthPlugin implements Plugin {
 
     @Override
     public String version() {
-        return "1.1.0";
+        return "1.2.0";
     }
 
     @Override
@@ -388,6 +388,185 @@ public class OAuthPlugin implements Plugin {
                         .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
                         .header("Cache-Control", "public, max-age=3600")
                         .body(OidcSupport.jwks(signingKey())));
+
+        // ---- 管理端：OAuth 客户端管理（仅 admin，供管理后台 UI 使用） ----
+        ctx.registerRoute("/api/admin/oauth-clients", "GET", request -> {
+            if (!isAdmin(request)) {
+                return adminDenied(request);
+            }
+            return json(jdbc.queryForList(
+                    "SELECT client_id, client_name, client_type, redirect_uri, "
+                            + "(client_secret <> '') AS has_secret "
+                            + "FROM oauth_client ORDER BY client_id"));
+        });
+
+        ctx.registerRoute("/api/admin/oauth-clients", "POST", request -> {
+            if (!isAdmin(request)) {
+                return adminDenied(request);
+            }
+            String clientId = trimToNull(request.param("clientId").orElse(null));
+            String clientName = trimToNull(request.param("clientName").orElse(null));
+            String clientType = "public".equalsIgnoreCase(request.param("clientType").orElse(""))
+                    ? "public" : "confidential";
+            String redirectUri = trimToNull(request.param("redirectUri").orElse(null));
+            String plainSecret = trimToNull(request.param("clientSecret").orElse(null));
+
+            String error = validateClient(clientId, clientName, redirectUri, clientType, plainSecret);
+            if (error != null) {
+                return badRequest(error);
+            }
+            if (lookupClient(clientId) != null) {
+                return badRequest("客户端 ID 已存在");
+            }
+            boolean generated = false;
+            if ("public".equals(clientType)) {
+                plainSecret = "";
+            } else if (plainSecret == null) {
+                plainSecret = randomSecret();
+                generated = true;
+            }
+            jdbc.update("INSERT INTO oauth_client"
+                            + "(client_id, client_secret, redirect_uri, client_name, client_type) "
+                            + "VALUES (?,?,?,?,?)",
+                    clientId,
+                    "public".equals(clientType) ? "" : encoder.encode(plainSecret),
+                    redirectUri, clientName, clientType);
+
+            Map<String, Object> body = new java.util.LinkedHashMap<>();
+            body.put("client_id", clientId);
+            body.put("client_type", clientType);
+            if (!"public".equals(clientType)) {
+                body.put("secret", plainSecret);
+                body.put("generated", generated);
+            }
+            return json(body);
+        });
+
+        // 重置 / 指定客户端密钥；返回明文（仅此一次）
+        ctx.registerRoute("/api/admin/oauth-clients/{clientId}/secret", "POST", request -> {
+            if (!isAdmin(request)) {
+                return adminDenied(request);
+            }
+            String clientId = request.pathVariable("clientId");
+            Map<String, Object> client = lookupClient(clientId);
+            if (client == null) {
+                return notFound("客户端不存在");
+            }
+            if (isPublicClient(client)) {
+                return badRequest("公共客户端不使用密钥");
+            }
+            String plainSecret = trimToNull(request.param("clientSecret").orElse(null));
+            if (plainSecret == null) {
+                plainSecret = randomSecret();
+            } else if (plainSecret.length() < 8 || plainSecret.length() > 64) {
+                return badRequest("密钥长度需为 8-64 位");
+            }
+            jdbc.update("UPDATE oauth_client SET client_secret = ? WHERE client_id = ?",
+                    encoder.encode(plainSecret), clientId);
+            Map<String, Object> body = new java.util.LinkedHashMap<>();
+            body.put("client_id", clientId);
+            body.put("secret", plainSecret);
+            return json(body);
+        });
+
+        ctx.registerRoute("/api/admin/oauth-clients/{clientId}", "DELETE", request -> {
+            if (!isAdmin(request)) {
+                return adminDenied(request);
+            }
+            String clientId = request.pathVariable("clientId");
+            int removed = jdbc.update("DELETE FROM oauth_client WHERE client_id = ?", clientId);
+            if (removed == 0) {
+                return notFound("客户端不存在");
+            }
+            // 同步吊销该客户端已签发的令牌与未兑换的授权码
+            jdbc.update("DELETE FROM oauth_access_token WHERE client_id = ?", clientId);
+            jdbc.update("DELETE FROM oauth_code WHERE client_id = ?", clientId);
+            return json(Map.of("deleted", true, "client_id", clientId));
+        });
+    }
+
+    /* ---------- 管理端辅助 ---------- */
+
+    /** 当前会话用户是否为管理员。 */
+    private boolean isAdmin(ServerRequest request) {
+        String username = resolveSessionUser(request);
+        if (username == null) {
+            return false;
+        }
+        List<String> roles = jdbc.queryForList(
+                "SELECT role FROM nm_user WHERE username = ?", String.class, username);
+        return !roles.isEmpty() && "admin".equalsIgnoreCase(roles.get(0));
+    }
+
+    /** 未登录返回 401，已登录但非管理员返回 403。 */
+    private ServerResponse adminDenied(ServerRequest request) {
+        boolean loggedIn = resolveSessionUser(request) != null;
+        return ServerResponse.status(loggedIn ? 403 : 401)
+                .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                .body(Map.of("error", loggedIn ? "需要管理员权限" : "未登录"));
+    }
+
+    private String validateClient(String clientId, String clientName, String redirectUri,
+                                  String clientType, String plainSecret) {
+        if (clientId == null || !clientId.matches("[A-Za-z0-9._-]{2,64}")) {
+            return "客户端 ID 需为 2-64 位字母、数字、点、下划线或短横线";
+        }
+        if (clientName != null && clientName.length() > 128) {
+            return "名称不能超过 128 个字符";
+        }
+        if (redirectUri == null) {
+            return "请填写回调地址";
+        }
+        if (redirectUri.length() > 256) {
+            return "回调地址过长（最多 256 个字符，含分隔逗号）";
+        }
+        for (String part : redirectUri.split(",")) {
+            String uri = part.trim();
+            if (uri.isEmpty()) {
+                return "回调地址不能为空";
+            }
+            if (!uri.startsWith("http://") && !uri.startsWith("https://")) {
+                return "回调地址必须以 http:// 或 https:// 开头";
+            }
+        }
+        if (!"public".equals(clientType) && plainSecret != null
+                && (plainSecret.length() < 8 || plainSecret.length() > 64)) {
+            return "密钥长度需为 8-64 位";
+        }
+        return null;
+    }
+
+    /** 生成 32 位 URL 安全随机密钥（去掉易混淆字符）。 */
+    private static String randomSecret() {
+        final String alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
+        java.security.SecureRandom random = new java.security.SecureRandom();
+        StringBuilder sb = new StringBuilder(32);
+        for (int i = 0; i < 32; i++) {
+            sb.append(alphabet.charAt(random.nextInt(alphabet.length())));
+        }
+        return sb.toString();
+    }
+
+    private static String trimToNull(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
+    }
+
+    private static ServerResponse json(Object body) {
+        return ServerResponse.ok()
+                .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                .body(body);
+    }
+
+    private static ServerResponse badRequest(String message) {
+        return ServerResponse.badRequest()
+                .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                .body(Map.of("error", message));
+    }
+
+    private static ServerResponse notFound(String message) {
+        return ServerResponse.status(404)
+                .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                .body(Map.of("error", message));
     }
 
     /* ---------- PKCE / OIDC 辅助 ---------- */
