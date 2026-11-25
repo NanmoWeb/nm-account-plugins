@@ -26,7 +26,7 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
  * <ul>
  *   <li>级数 + 3 = 借书证届数（2026 级 → 2029 届）；</li>
  *   <li>末四位是<b>全班顺次序号</b>：学号 0101 的同学对应 0001，按学号升序连续排下去
- *       （先各班女生 01–50，再各班男生 51–99），由 {@code nm_class_roster} 的人数推算；</li>
+ *       （先各班男生 01–50，再各班女生 51–99），由 {@code nm_class_roster} 的人数推算；</li>
  *   <li>学号（借书证号中间 4 位）= 班级(2) + 班内序号(2)，由顺次序号反查得到；</li>
  *   <li>必须同时提供性别，与反查出的性别比对，不一致则拒绝；</li>
  *   <li>为防枚举与信息泄露，<b>所有证件号相关的校验失败统一返回「卡号错误」</b>。</li>
@@ -63,8 +63,8 @@ public class RegisterPlugin implements Plugin {
     private static final int GRADE_START = 11;
     private static final int ORDINAL_START = 15;
 
-    /** 学号第一段上限：01–50 为女生，51–99 为男生。 */
-    private static final int FEMALE_SEQ_MAX = 50;
+    /** 学号第一段上限：01–50 为男生，51–99 为女生。 */
+    private static final int MALE_SEQ_MAX = 50;
 
     /** 证件号校验失败的统一提示（不区分具体原因，避免被用来枚举有效卡号）。 */
     private static final String CARD_ERROR = "卡号错误";
@@ -93,7 +93,7 @@ public class RegisterPlugin implements Plugin {
 
     @Override
     public String version() {
-        return "1.5.0";
+        return "1.6.0";
     }
 
     @Override
@@ -300,14 +300,14 @@ public class RegisterPlugin implements Plugin {
                 int classNo = ((Number) row.get("class_no")).intValue();
                 int maleCount = ((Number) row.get("male_count")).intValue();
                 int femaleCount = ((Number) row.get("female_count")).intValue();
-                if (ordinal <= cursor + femaleCount) {
-                    return new Slot(classNo, ordinal - cursor, "female");
-                }
-                cursor += femaleCount;
                 if (ordinal <= cursor + maleCount) {
-                    return new Slot(classNo, FEMALE_SEQ_MAX + (ordinal - cursor), "male");
+                    return new Slot(classNo, ordinal - cursor, "male");
                 }
                 cursor += maleCount;
+                if (ordinal <= cursor + femaleCount) {
+                    return new Slot(classNo, MALE_SEQ_MAX + (ordinal - cursor), "female");
+                }
+                cursor += femaleCount;
             }
             return null;
         }
@@ -342,7 +342,7 @@ public class RegisterPlugin implements Plugin {
          * 校验序号是否落在该班该性别的人数范围内。
          *
          * <p>级数从派生学号的前 4 位（届数）反推。若该级数/班级没有登记花名册（例如未来年级），
-         * 只做结构性校验（女 01-50、男 51-99）。</p>
+         * 只做结构性校验（男 01-50、女 51-99）。</p>
          */
         private String validateRoster(Derived derived) {
             int cohort = Integer.parseInt(derived.studentNo().substring(0, 4));
@@ -356,11 +356,11 @@ public class RegisterPlugin implements Plugin {
             }
             int maleCount = ((Number) rows.get(0).get("male_count")).intValue();
             int femaleCount = ((Number) rows.get(0).get("female_count")).intValue();
-            if (GENDER_FEMALE.equals(derived.gender())) {
-                if (derived.seq() > femaleCount) {
+            if (GENDER_MALE.equals(derived.gender())) {
+                if (derived.seq() > maleCount) {
                     return CARD_ERROR;
                 }
-            } else if (derived.seq() > FEMALE_SEQ_MAX + maleCount) {
+            } else if (derived.seq() > MALE_SEQ_MAX + femaleCount) {
                 return CARD_ERROR;
             }
             return null;
@@ -378,9 +378,9 @@ public class RegisterPlugin implements Plugin {
             return (2 + 8 * d5 + 9 * d6 + 8 * d7 + 9 * d8 + gd) % 10;
         }
 
-        /** 序号 01–50 为女生，51–99 为男生。 */
+        /** 序号 01–50 为男生，51–99 为女生。 */
         private String inferGenderFromSeq(int seq) {
-            return seq > FEMALE_SEQ_MAX ? GENDER_MALE : GENDER_FEMALE;
+            return seq > MALE_SEQ_MAX ? GENDER_FEMALE : GENDER_MALE;
         }
 
         private String normalizeGender(String gender) {
