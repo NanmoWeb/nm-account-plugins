@@ -9,10 +9,10 @@
         <version>1.0.0-SNAPSHOT</version>
     </parent>
 
-    <artifactId>nm-plugin-turnstile</artifactId>
-    <version>1.0.0</version>
-    <name>NM Plugin :: Turnstile</name>
-    <description>Cloudflare Turnstile 人机验证插件（注册前置守卫）</description>
+    <artifactId>nm-plugin-captcha</artifactId>
+    <version>2.0.0</version>
+    <name>NM Plugin :: Captcha</name>
+    <description>人机验证插件（Turnstile / Cap 双提供商，注册前置守卫）</description>
 
     <dependencies>
         <dependency>

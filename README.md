@@ -13,7 +13,7 @@ NM Account 的**插件集合**仓库：包含插件 SDK 契约与三个官方插
 | `sdk/` | `nm-plugin-api` | 1.0.0-SNAPSHOT | 纯契约：`Plugin` / `PluginContext` / 扩展点 / `SecretCipher` |
 | `oauth/` | `nm-plugin-oauth` | **1.2.0** | OAuth 2.0 授权服务器：授权码 + **PKCE** + **OIDC** + 管理端客户端管理接口 |
 | `register/` | `nm-plugin-register` | **1.8.0** | 注册实现：学籍号**后六位** / 借书证号校验、派生 8 位学号、查重、账号创建；证件号错误统一提示 |
-| `turnstile/` | `nm-plugin-turnstile` | 1.0.0 | Cloudflare Turnstile 注册前置守卫 |
+| `captcha/` | `nm-plugin-captcha` | **2.0.0** | 人机验证守卫：Turnstile / Cap 双提供商 |
 
 ## 构建
 
@@ -22,11 +22,14 @@ mvn -DskipTests package
 # 产物
 #   oauth/target/nm-plugin-oauth-1.1.0.jar
 #   register/target/nm-plugin-register-1.2.0.jar
-#   turnstile/target/nm-plugin-turnstile-1.0.0.jar
+#   captcha/target/nm-plugin-captcha-2.0.0.jar
 ```
 
 部署：把上述三个 jar 放进宿主的 `plugins/` 目录并重启（宿主用
 `URLClassLoader` + `ServiceLoader` 装载，不重启不生效）。
+
+> 插件 id 一览：`oauth-server` / `register` / `captcha`（旧版 `turnstile` 已改名，
+> 配置文件 `plugins.turnstile.*` 若存在需改成 `plugins.captcha.*`）。
 
 ## 关于 `sdk/`
 
@@ -48,6 +51,15 @@ mvn -DskipTests package
 > `AbstractMethodError`/`NoSuchMethodError`。CI 会在构建前提示 `sdk/` 与插件是否匹配。
 
 ## OAuth 插件 v1.1.0 变更
+
+## 人机验证插件 v2.0.0（原 turnstile）
+
+- id/名称：`captcha` / 人机验证；`RegistrationGuard` 在注册前校验 token
+- 提供商：`turnstile`（Cloudflare）或 `cap`（自托管，只引核心库 + wasm）
+- 公开接口：`GET /api/captcha/config`；旧 `GET /api/turnstile/sitekey` 保留兼容
+- 配置键见宿主仓库 `DEPLOY.md` 第二十七章
+
+## OAuth 插件 v1.2.0
 
 - **PKCE（RFC 7636）**：支持 `S256` 与 `plain`；`client_type=public` 的客户端**强制** PKCE，
   令牌端点对公共客户端免 `client_secret`。

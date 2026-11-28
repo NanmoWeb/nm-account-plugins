@@ -15,7 +15,7 @@
         <module>sdk</module>
         <module>oauth</module>
         <module>register</module>
-        <module>turnstile</module>
+        <module>captcha</module>
     </modules>
 
     <properties>
