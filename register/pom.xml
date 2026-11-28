@@ -10,7 +10,7 @@
     </parent>
 
     <artifactId>nm-plugin-register</artifactId>
-    <version>1.7.0</version>
+    <version>1.8.0</version>
     <name>NM Plugin :: Register</name>
     <description>注册模块插件（学籍号后六位 / 借书证号校验 + 派生学号 + 查重 + 账号创建）</description>
 

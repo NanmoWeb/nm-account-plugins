@@ -69,6 +69,10 @@ public class RegisterPlugin implements Plugin {
     /** 证件号校验失败的统一提示（不区分具体原因，避免被用来枚举有效卡号）。 */
     private static final String CARD_ERROR = "卡号错误";
 
+    /** 「姓名 + 学号」重复（同一名学生重复录入/注册）的提示。 */
+    private static final String DUPLICATE_IDENTITY_MESSAGE =
+            "该姓名与学号已被注册，不能重复注册；如忘记密码请联系管理员";
+
     /** 证件号重复注册的统一提示（前端据此定位到证件号输入框）。 */
     private static final String DUPLICATE_MESSAGE =
             "该证件号已被注册，不能重复注册；如忘记密码请联系管理员";
@@ -93,7 +97,7 @@ public class RegisterPlugin implements Plugin {
 
     @Override
     public String version() {
-        return "1.7.0";
+        return "1.8.0";
     }
 
     @Override
@@ -175,6 +179,11 @@ public class RegisterPlugin implements Plugin {
                     "SELECT 1 FROM nm_user WHERE lower(username) = lower(?)", username).isEmpty()) {
                 return RegistrationResult.fail("用户名已被占用，请更换一个");
             }
+            // 「姓名 + 学号」组合判重：与管理员创建账号共用同一口径，
+            // 防止同一名学生既被管理员录入又自助注册一次
+            if (identityExists(realName, derived.studentNo())) {
+                return RegistrationResult.fail(DUPLICATE_IDENTITY_MESSAGE);
+            }
             if (isStudentNoUsed(derived.studentNo()) || isCardNumberUsed(derived.cardNumber())) {
                 return RegistrationResult.fail(DUPLICATE_MESSAGE);
             }
@@ -201,6 +210,9 @@ public class RegisterPlugin implements Plugin {
                 }, keyHolder);
             } catch (DuplicateKeyException ex) {
                 // 并发注册时唯一约束兜底：先判定是学号/证件号还是用户名冲突
+                if (identityExists(realName, derived.studentNo())) {
+                    return RegistrationResult.fail(DUPLICATE_IDENTITY_MESSAGE);
+                }
                 if (isStudentNoUsed(derived.studentNo()) || isCardNumberUsed(derived.cardNumber())) {
                     return RegistrationResult.fail(DUPLICATE_MESSAGE);
                 }
@@ -392,6 +404,13 @@ public class RegisterPlugin implements Plugin {
                 case "female", "f", "女" -> GENDER_FEMALE;
                 default -> null;
             };
+        }
+
+        /** 「姓名 + 学号」组合是否已存在（与管理员创建账号的口径一致）。 */
+        private boolean identityExists(String realName, String studentNo) {
+            return !jdbc.queryForList(
+                    "SELECT 1 FROM nm_user WHERE real_name = ? AND student_no = ?",
+                    realName, studentNo).isEmpty();
         }
 
         /** 该校内学号是否已被使用（学生唯一性以此为准）。 */
