@@ -10,11 +10,16 @@
     </parent>
 
     <artifactId>nm-plugin-captcha</artifactId>
-    <version>2.0.0</version>
+    <version>2.1.0</version>
     <name>NM Plugin :: Captcha</name>
     <description>人机验证插件（Turnstile / Cap 双提供商，注册前置守卫）</description>
 
     <dependencies>
+        <dependency>
+            <groupId>jakarta.servlet</groupId>
+            <artifactId>jakarta.servlet-api</artifactId>
+            <scope>provided</scope>
+        </dependency>
         <dependency>
             <groupId>com.nm</groupId>
             <artifactId>nm-plugin-api</artifactId>
