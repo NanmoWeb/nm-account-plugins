@@ -38,15 +38,15 @@ import java.util.function.Consumer;
 final class CapChallenge {
 
     /**
-     * 默认参数：题量/盐长度与 Cap 服务端一致，难度取 3（约 4096 次哈希/题、总量 2^16）。
+     * 默认参数：与 Cap 服务端默认值一致（50 题、盐长 32、难度 4）。
      *
-     * <p>说明：难度 4（Cap 默认）对 GPU 机器人同样是毫秒级，真正的差距在浏览器侧体验——
-     * 官方 widget 走 wasm 很快，但降级到主线程纯 JS 求解时要 20 秒以上。取 3 让两种路径
-     * 都在可接受范围；需要更强难度可设置 {@code captcha.cap.difficulty=4}。</p>
+     * <p>难度 d 表示目标前缀有 d 个十六进制位，平均 16^d 次 SHA-256 才能解出一题；
+     * 前端用官方 widget 的 wasm 求解，单机通常在秒级。可通过
+     * {@code captcha.cap.difficulty}（1–6）在后台调整。</p>
      */
     static final int DEFAULT_COUNT = 50;
     static final int DEFAULT_SIZE = 32;
-    static final int DEFAULT_DIFFICULTY = 3;
+    static final int DEFAULT_DIFFICULTY = 4;
 
     /** 挑战有效期 10 分钟，令牌有效期 20 分钟（同 Cap 默认）。 */
     private static final long CHALLENGE_TTL_MS = 10 * 60 * 1000L;
