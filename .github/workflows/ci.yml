@@ -37,6 +37,7 @@ jobs:
           ls -lh oauth/target/nm-plugin-oauth-*.jar
           ls -lh register/target/nm-plugin-register-*.jar
           ls -lh captcha/target/nm-plugin-captcha-*.jar
+          ls -lh pilot/target/nm-plugin-pilot-*.jar
 
       - name: 上传插件 jar
         uses: actions/upload-artifact@v4
@@ -46,5 +47,6 @@ jobs:
             oauth/target/nm-plugin-oauth-*.jar
             register/target/nm-plugin-register-*.jar
             captcha/target/nm-plugin-captcha-*.jar
+            pilot/target/nm-plugin-pilot-*.jar
           if-no-files-found: error
           retention-days: 7

@@ -1,6 +1,6 @@
 # NM Account Plugins
 
-NM Account 的**插件集合**仓库：包含插件 SDK 契约与三个官方插件实现。
+NM Account 的**插件集合**仓库：包含插件 SDK 契约与四个官方插件实现。
 宿主程序（核心仓库）只负责账户、会话与插件装载，业务能力全部由这里的插件提供。
 
 - 宿主仓库：<https://github.com/NanmoWeb/nm-account>
@@ -13,22 +13,24 @@ NM Account 的**插件集合**仓库：包含插件 SDK 契约与三个官方插
 | `sdk/` | `nm-plugin-api` | 1.0.0-SNAPSHOT | 纯契约：`Plugin` / `PluginContext` / 扩展点 / `SecretCipher` |
 | `oauth/` | `nm-plugin-oauth` | **1.2.0** | OAuth 2.0 授权服务器：授权码 + **PKCE** + **OIDC** + 管理端客户端管理接口 |
 | `register/` | `nm-plugin-register` | **1.8.0** | 注册实现：学籍号**后六位** / 借书证号校验、派生 8 位学号、查重、账号创建；证件号错误统一提示 |
-| `captcha/` | `nm-plugin-captcha` | **2.0.0** | 人机验证守卫：Turnstile / Cap 双提供商 |
+| `captcha/` | `nm-plugin-captcha` | **2.1.0** | 人机验证守卫：Turnstile / Cap 双提供商 |
+| `pilot/` | `nm-plugin-pilot` | **1.0.0** | 外校试点：学校名额 + 一次性邀请码注册 + 负责人设置 + 管理端接口 |
 
 ## 构建
 
 ```bash
 mvn -DskipTests package
 # 产物
-#   oauth/target/nm-plugin-oauth-1.1.0.jar
-#   register/target/nm-plugin-register-1.2.0.jar
-#   captcha/target/nm-plugin-captcha-2.0.0.jar
+#   oauth/target/nm-plugin-oauth-1.2.0.jar
+#   register/target/nm-plugin-register-1.8.0.jar
+#   captcha/target/nm-plugin-captcha-2.1.0.jar
+#   pilot/target/nm-plugin-pilot-1.0.0.jar
 ```
 
-部署：把上述三个 jar 放进宿主的 `plugins/` 目录并重启（宿主用
+部署：把上述四个 jar 放进宿主的 `plugins/` 目录并重启（宿主用
 `URLClassLoader` + `ServiceLoader` 装载，不重启不生效）。
 
-> 插件 id 一览：`oauth-server` / `register` / `captcha`（旧版 `turnstile` 已改名，
+> 插件 id 一览：`oauth-server` / `register` / `captcha` / `pilot`（旧版 `turnstile` 已改名，
 > 配置文件 `plugins.turnstile.*` 若存在需改成 `plugins.captcha.*`）。
 
 ## 关于 `sdk/`
@@ -72,3 +74,19 @@ mvn -DskipTests package
 ## CI
 
 `.github/workflows/ci.yml`：JDK 17 + Maven 构建全部模块，上传插件 jar。
+
+## 外校试点插件 v1.0.0
+
+- id / 名称：`pilot` / 外校试点
+- 路由：
+  - `GET  /api/pilot/info`：公开，试点学校与剩余名额（不披露邀请码）
+  - `POST /api/pilot/register`：公开，凭一次性邀请码注册（核销 + 建号 + 发放查询码，事务）
+  - `GET  /api/admin/pilot`：管理员，学校名额与邀请码使用情况
+  - `POST /api/admin/pilot/rep`：管理员，登记学校负责人（注册时自动置 `is_rep`）
+- 邀请码格式：两位学校前缀 + `-` + 8 位大写字母或 `2-9`（如 `FF-XXXXXXXX`）
+- 配置：`plugins.pilot.max-per-minute`（单 IP 每分钟注册提交上限，默认 20）
+- 依赖宿主的两个扩展点（由 `nm-account` 宿主提供）：
+  - `SessionAuth`：解析会话、判断管理员
+  - `AccountProvisioner`：用户名查重、建号（BCrypt 哈希）、发放 `NM-` 查询码
+- 表结构（`nm_school` / `nm_invite_code` / `nm_user.school_id` / `is_rep`）仍由宿主
+  `schema.sql` 统一初始化；卸载本插件只会关闭接口，不影响已有数据与其他插件。

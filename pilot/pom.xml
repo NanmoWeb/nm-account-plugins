@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.nm</groupId>
+        <artifactId>nm-account-plugins-parent</artifactId>
+        <version>1.0.0-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>nm-plugin-pilot</artifactId>
+    <version>1.0.0</version>
+    <name>NM Plugin :: Pilot School</name>
+    <description>外校试点插件（学校名额 + 一次性邀请码注册 + 负责人设置 + 管理端面板接口）</description>
+
+    <dependencies>
+        <dependency>
+            <groupId>com.nm</groupId>
+            <artifactId>nm-plugin-api</artifactId>
+            <version>${nm-plugin-api.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>jakarta.servlet</groupId>
+            <artifactId>jakarta.servlet-api</artifactId>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework</groupId>
+            <artifactId>spring-jdbc</artifactId>
+        </dependency>
+    </dependencies>
+</project>

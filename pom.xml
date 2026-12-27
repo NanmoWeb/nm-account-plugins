@@ -9,13 +9,14 @@
     <version>1.0.0-SNAPSHOT</version>
     <packaging>pom</packaging>
     <name>NM Account :: Plugins</name>
-    <description>NM Account 插件集合（SDK 契约 + OAuth / 注册 / Turnstile）</description>
+    <description>NM Account 插件集合（SDK 契约 + OAuth / 注册 / 人机验证 / 外校试点）</description>
 
     <modules>
         <module>sdk</module>
         <module>oauth</module>
         <module>register</module>
         <module>captcha</module>
+        <module>pilot</module>
     </modules>
 
     <properties>
