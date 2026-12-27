@@ -90,3 +90,20 @@ mvn -DskipTests package
   - `AccountProvisioner`：用户名查重、建号（BCrypt 哈希）、发放 `NM-` 查询码
 - 表结构（`nm_school` / `nm_invite_code` / `nm_user.school_id` / `is_rep`）仍由宿主
   `schema.sql` 统一初始化；卸载本插件只会关闭接口，不影响已有数据与其他插件。
+
+## 新插件怎么写（准入清单）
+
+后续新功能凡满足「可独立开关、可单独发布、与账户核心弱耦合」，优先做成插件放进本仓库：
+
+1. **建模块**：`<name>/pom.xml`（parent 指向本仓库，依赖 `sdk/`），并登记到根 `pom.xml` 的 `<modules>`。
+2. **声明 SPI**：`META-INF/services/com.nm.plugin.api.Plugin` 写实现类全名。
+3. **只用 SDK 能力**：路由 `registerRoute`、配置 `getConfig`、注册守卫 `registerGuard`；
+   会话与管理员判断取 `getExtension(SessionAuth.class)`，建号与查询码取
+   `getExtension(AccountProvisioner.class)`。不解析 Cookie，不写密码哈希，不碰宿主的表。
+4. **表结构**：新增表写进宿主 `schema.sql`（幂等），或在插件 `init` 内
+   `CREATE TABLE IF NOT EXISTS`；卸载插件不删数据。
+5. **降级**：未装插件时接口 404/503，宿主与其他插件照常工作。插件 `init` 抛异常会被宿主
+   捕获并撤销它已注册的路由/扩展，在 `/api/plugins` 中显示为「加载失败」，不阻塞启动。
+6. **同步改动**：根 `pom.xml`、本 README 的模块表与产物列表、`.github/workflows/ci.yml` 一并更新；
+   改动 SDK 时先在宿主仓库改 `nm-account-plugin-api`，再 `./scripts/sync-sdk.sh`。
+7. **不该做成插件的**：账户、密码、会话、鉴权、页面骨架与主题，属于宿主地基。
