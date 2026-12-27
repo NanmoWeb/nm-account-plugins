@@ -340,7 +340,8 @@ public class OAuthPlugin implements Plugin {
             }
             String username = String.valueOf(tokens.get(0).get("username"));
             List<Map<String, Object>> users = jdbc.queryForList(
-                    "SELECT id, username, email, real_name FROM nm_user WHERE username = ?", username);
+                    "SELECT id, username, email, real_name, student_no, gender, role, school_id, is_rep "
+                            + "FROM nm_user WHERE username = ?", username);
             if (users.isEmpty()) {
                 return ServerResponse.status(401).body(Map.of("error", "invalid_token"));
             }
@@ -352,6 +353,11 @@ public class OAuthPlugin implements Plugin {
             body.put("username", row.get("username"));
             body.put("email", row.get("email"));
             body.put("real_name", row.get("real_name"));
+            body.put("student_no", row.get("student_no"));
+            body.put("gender", row.get("gender"));
+            body.put("role", row.get("role"));
+            body.put("school_id", row.get("school_id"));
+            body.put("is_rep", row.get("is_rep"));
             return ServerResponse.ok()
                     .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
                     .body(body);
