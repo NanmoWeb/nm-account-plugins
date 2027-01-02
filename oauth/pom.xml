@@ -10,8 +10,8 @@
     </parent>
 
     <artifactId>nm-plugin-oauth</artifactId>
-    <!-- v1.2.0：新增管理端 OAuth 客户端管理接口（创建/重置密钥/删除） -->
-    <version>1.2.0</version>
+    <!-- v1.3.0：授权确认页接入宿主主题接口（/theme.js，支持主题切换） -->
+    <version>1.3.0</version>
     <name>NM Plugin :: OAuth Server</name>
     <description>OAuth 2.0 授权服务器插件（授权码 + PKCE + OIDC）</description>
 

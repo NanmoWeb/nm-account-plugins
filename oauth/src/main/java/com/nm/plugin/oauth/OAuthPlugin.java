@@ -66,7 +66,7 @@ public class OAuthPlugin implements Plugin {
 
     @Override
     public String version() {
-        return "1.2.0";
+        return "1.3.0";
     }
 
     @Override
@@ -821,13 +821,15 @@ public class OAuthPlugin implements Plugin {
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>登录 - {{appName}}</title>
+<link rel="icon" href="/img/favicon.ico">
+<script src="/theme.js?v=20270102-1"></script>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0;
-      font-family: Roboto, "PingFang SC", "Microsoft YaHei", Arial, sans-serif; }
-  body { min-height: 100vh; background: #f0f4f9; display: flex; align-items: center;
-         justify-content: center; padding: 32px 20px; color: #1f1f1f; }
+      font-family: var(--nm-font-family-base, Roboto, "PingFang SC", "Microsoft YaHei", Arial, sans-serif); }
+  body { min-height: 100vh; background: var(--nm-color-auth-page-bg, #f0f4f9); display: flex; align-items: center;
+         justify-content: center; padding: 32px 20px; color: var(--nm-color-text, #1f1f1f); }
   .shell { width: 100%; max-width: 1040px; }
-  .card { background: #fff; border-radius: 28px; padding: 48px 56px 40px;
+  .card { background: var(--nm-color-surface, #fff); border-radius: var(--nm-radius-3xl, 28px); padding: 48px 56px 40px;
           display: grid; grid-template-columns: 1fr 1fr; gap: 56px; align-items: start; }
   /* 左栏：品牌 + 账号 */
   .brand { font-size: 34px; font-weight: 500; letter-spacing: -.5px; margin-bottom: 26px; }
@@ -836,57 +838,59 @@ public class OAuthPlugin implements Plugin {
   .brand .g3 { color: #fbbc05; } .brand .g4 { color: #34a853; }
   h1 { font-size: 44px; font-weight: 400; letter-spacing: -.5px; margin-bottom: 26px; }
   .account-wrap { position: relative; display: inline-block; }
-  .account { display: inline-flex; align-items: center; gap: 10px; border: 1px solid #dadce0;
-             border-radius: 999px; padding: 6px 16px 6px 6px; background: #fff;
+  .account { display: inline-flex; align-items: center; gap: 10px; border: 1px solid var(--nm-color-border, #dadce0);
+             border-radius: var(--nm-radius-pill, 999px); padding: 6px 16px 6px 6px; background: var(--nm-color-surface, #fff);
              font: inherit; color: inherit; cursor: pointer; text-align: left; }
-  .account:hover { background: #f8fafd; box-shadow: 0 1px 2px rgba(60,64,67,.15); }
-  .avatar { width: 30px; height: 30px; border-radius: 50%; background: #c2d7fb; color: #1a3c8a;
+  .account:hover { background: var(--nm-color-surface-hover, #f8fafd); box-shadow: var(--nm-shadow-md, 0 1px 2px rgba(60,64,67,.15)); }
+  .avatar { width: 30px; height: 30px; border-radius: 50%; background: var(--nm-color-primary-soft, #c2d7fb); color: var(--nm-color-primary, #1a3c8a);
             display: flex; align-items: center; justify-content: center;
             font-size: 14px; font-weight: 600; flex: 0 0 auto; }
-  .account .who { font-size: 14px; color: #1f1f1f; }
-  .account .who small { color: #5e5e5e; font-size: 13px; }
-  .account .caret { color: #5e5e5e; font-size: 11px; transition: transform .15s ease; }
+  .account .who { font-size: 14px; color: var(--nm-color-text, #1f1f1f); }
+  .account .who small { color: var(--nm-color-text-muted, #5e5e5e); font-size: 13px; }
+  .account .caret { color: var(--nm-color-text-muted, #5e5e5e); font-size: 11px; transition: transform .15s ease; }
   .account-wrap.open .account .caret { transform: rotate(180deg); }
   /* 账号下拉菜单 */
   .account-menu { position: absolute; top: calc(100% + 8px); left: 0; min-width: 300px;
-                  background: #fff; border: 1px solid #dadce0; border-radius: 18px;
-                  box-shadow: 0 8px 28px rgba(60,64,67,.18); padding: 8px; z-index: 20; }
+                  background: var(--nm-color-surface, #fff); border: 1px solid var(--nm-color-border, #dadce0);
+                  border-radius: var(--nm-radius-xxl, 18px);
+                  box-shadow: var(--nm-shadow-lg, 0 8px 28px rgba(60,64,67,.18)); padding: 8px; z-index: 20; }
   .account-menu[hidden] { display: none; }
   .account-item { display: flex; align-items: center; gap: 12px; padding: 10px 12px;
-                  border-radius: 12px; color: #1f1f1f; text-decoration: none;
+                  border-radius: var(--nm-radius-xl, 12px); color: var(--nm-color-text, #1f1f1f); text-decoration: none;
                   font-size: 14px; cursor: pointer; }
-  .account-item:hover { background: #f1f3f4; }
-  .account-item .who small { color: #5e5e5e; font-size: 13px; }
-  .account-item .check { margin-left: auto; color: #1a73e8; font-weight: 700; }
-  .account-item .avatar.ghost { background: #f1f3f4; color: #5e5e5e; font-weight: 500;
+  .account-item:hover { background: var(--nm-color-surface-hover, #f1f3f4); }
+  .account-item .who small { color: var(--nm-color-text-muted, #5e5e5e); font-size: 13px; }
+  .account-item .check { margin-left: auto; color: var(--nm-color-primary, #1a73e8); font-weight: 700; }
+  .account-item .avatar.ghost { background: var(--nm-color-surface-hover, #f1f3f4); color: var(--nm-color-text-muted, #5e5e5e); font-weight: 500;
                                 font-size: 18px; }
-  .account-divider { height: 1px; background: #e8eaed; margin: 6px 4px; }
+  .account-divider { height: 1px; background: var(--nm-color-border-subtle, #e8eaed); margin: 6px 4px; }
   /* 右栏：说明 + 权限 + 按钮 */
-  .notice { display: flex; gap: 12px; background: #d3e3fd; border-radius: 14px;
-            padding: 16px 18px; font-size: 14px; line-height: 1.5; color: #0b2f6b; }
+  .notice { display: flex; gap: 12px; background: var(--nm-color-primary-soft, #d3e3fd); border-radius: 14px;
+            padding: 16px 18px; font-size: 14px; line-height: 1.5; color: var(--nm-color-info-text, #0b2f6b); }
   .notice .i { flex: 0 0 auto; width: 18px; height: 18px; border-radius: 50%;
-               background: #0b57d0; color: #fff; font-size: 12px; font-weight: 700;
+               background: var(--nm-color-primary, #0b57d0); color: var(--nm-color-on-primary, #fff);
+               font-size: 12px; font-weight: 700;
                display: flex; align-items: center; justify-content: center; margin-top: 1px; }
   .step { font-size: 16px; margin: 26px 0 14px; }
   .perms { display: flex; flex-direction: column; gap: 12px; margin-bottom: 30px; }
-  .perm { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; color: #444746; }
+  .perm { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; color: var(--nm-color-text-muted, #444746); }
   .perm .tick { flex: 0 0 auto; width: 18px; height: 18px; margin-top: 1px;
-                color: #1a73e8; font-weight: 700; }
+                color: var(--nm-color-primary, #1a73e8); font-weight: 700; }
   form { display: flex; align-items: center; justify-content: flex-end; gap: 8px;
-         border-top: 1px solid #e8eaed; padding-top: 22px; }
+         border-top: 1px solid var(--nm-color-border-subtle, #e8eaed); padding-top: 22px; }
   button { border: none; cursor: pointer; font-size: 14px; border-radius: 999px; }
-  .deny { background: transparent; color: #0b57d0; padding: 10px 18px; }
-  .deny:hover { background: #f1f6fe; }
-  .approve { background: #0b57d0; color: #fff; padding: 11px 26px; font-weight: 500; }
-  .approve:hover { background: #0a4bb8; box-shadow: 0 1px 3px rgba(60,64,67,.3); }
+  .deny { background: transparent; color: var(--nm-color-primary, #0b57d0); padding: 10px 18px; }
+  .deny:hover { background: var(--nm-color-surface-hover, #f1f6fe); }
+  .approve { background: var(--nm-color-primary, #0b57d0); color: var(--nm-color-on-primary, #fff); padding: 11px 26px; font-weight: 500; }
+  .approve:hover { background: var(--nm-color-primary-hover, #0a4bb8); box-shadow: 0 1px 3px rgba(60,64,67,.3); }
   .foot { display: flex; align-items: center; justify-content: space-between;
-          margin-top: 22px; padding: 0 8px; font-size: 12px; color: #5e5e5e; }
+          margin-top: 22px; padding: 0 8px; font-size: 12px; color: var(--nm-color-text-muted, #5e5e5e); }
   .foot .lang { display: inline-flex; align-items: center; gap: 6px; }
   .lang select { appearance: none; -webkit-appearance: none; border: none; background: transparent;
-                 color: #5e5e5e; font: inherit; font-size: 12px; padding: 4px 2px;
+                 color: var(--nm-color-text-muted, #5e5e5e); font: inherit; font-size: 12px; padding: 4px 2px;
                  cursor: pointer; outline: none; border-radius: 6px; }
-  .lang select:hover, .lang select:focus { color: #1f1f1f; }
-  .lang .caret { font-size: 9px; color: #5e5e5e; pointer-events: none; }
+  .lang select:hover, .lang select:focus { color: var(--nm-color-text, #1f1f1f); }
+  .lang .caret { font-size: 9px; color: var(--nm-color-text-muted, #5e5e5e); pointer-events: none; }
   @media (max-width: 780px) {
     .card { grid-template-columns: 1fr; gap: 30px; padding: 32px 26px 28px; border-radius: 20px; }
     h1 { font-size: 32px; }
@@ -895,6 +899,7 @@ public class OAuthPlugin implements Plugin {
 </style>
 </head>
 <body>
+<div class="theme-corner" data-theme-switcher></div>
 <div class="shell">
   <div class="card">
     <div class="left">

@@ -11,7 +11,7 @@ NM Account 的**插件集合**仓库：包含插件 SDK 契约与四个官方插
 | 目录 | artifactId | 版本 | 说明 |
 |---|---|---|---|
 | `sdk/` | `nm-plugin-api` | 1.0.0-SNAPSHOT | 纯契约：`Plugin` / `PluginContext` / 扩展点 / `SecretCipher` |
-| `oauth/` | `nm-plugin-oauth` | **1.2.0** | OAuth 2.0 授权服务器：授权码 + **PKCE** + **OIDC** + 管理端客户端管理接口 |
+| `oauth/` | `nm-plugin-oauth` | **1.3.0** | OAuth 2.0 授权服务器：授权码 + **PKCE** + **OIDC** + 管理端客户端管理接口 |
 | `register/` | `nm-plugin-register` | **1.8.0** | 注册实现：学籍号**后六位** / 借书证号校验、派生 8 位学号、查重、账号创建；证件号错误统一提示 |
 | `captcha/` | `nm-plugin-captcha` | **2.2.0** | 人机验证守卫：Turnstile / Cap 双提供商（Boot 4 / Jackson 3） |
 | `pilot/` | `nm-plugin-pilot` | **1.0.0** | 外校试点：学校名额 + 一次性邀请码注册 + 负责人设置 + 管理端接口 |
@@ -21,7 +21,7 @@ NM Account 的**插件集合**仓库：包含插件 SDK 契约与四个官方插
 ```bash
 mvn -DskipTests package
 # 产物
-#   oauth/target/nm-plugin-oauth-1.2.0.jar
+#   oauth/target/nm-plugin-oauth-1.3.0.jar
 #   register/target/nm-plugin-register-1.8.0.jar
 #   captcha/target/nm-plugin-captcha-2.2.0.jar
 #   pilot/target/nm-plugin-pilot-1.0.0.jar
@@ -63,6 +63,11 @@ mvn -DskipTests package
 - 提供商：`turnstile`（Cloudflare）或 `cap`（自托管，只引核心库 + wasm）
 - 公开接口：`GET /api/captcha/config`；旧 `GET /api/turnstile/sitekey` 保留兼容
 - 配置键见宿主仓库 `DEPLOY.md` 第二十七章
+
+## OAuth 插件 v1.3.0
+
+- 授权确认页接入宿主主题接口（`/theme.js`）：CSS 变量全部映射 `--nm-*` token，
+  右上角增加主题切换控件，随宿主主题（默认 / 南模绛红 / 深色）即时切换；默认主题下视觉保持不变。
 
 ## OAuth 插件 v1.2.0
 
