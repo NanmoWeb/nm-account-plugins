@@ -10,7 +10,7 @@
     </parent>
 
     <artifactId>nm-plugin-captcha</artifactId>
-    <version>2.1.0</version>
+    <version>2.2.0</version>
     <name>NM Plugin :: Captcha</name>
     <description>人机验证插件（Turnstile / Cap 双提供商，注册前置守卫）</description>
 
@@ -29,9 +29,9 @@
             <groupId>org.springframework</groupId>
             <artifactId>spring-jdbc</artifactId>
         </dependency>
-        <!-- 解析 Turnstile siteverify 响应（版本由父 POM 统一管理） -->
+        <!-- 解析 Turnstile siteverify 响应（Jackson 3，版本由 Boot BOM 管理） -->
         <dependency>
-            <groupId>com.fasterxml.jackson.core</groupId>
+            <groupId>tools.jackson.core</groupId>
             <artifactId>jackson-databind</artifactId>
         </dependency>
     </dependencies>

@@ -13,7 +13,7 @@ NM Account 的**插件集合**仓库：包含插件 SDK 契约与四个官方插
 | `sdk/` | `nm-plugin-api` | 1.0.0-SNAPSHOT | 纯契约：`Plugin` / `PluginContext` / 扩展点 / `SecretCipher` |
 | `oauth/` | `nm-plugin-oauth` | **1.2.0** | OAuth 2.0 授权服务器：授权码 + **PKCE** + **OIDC** + 管理端客户端管理接口 |
 | `register/` | `nm-plugin-register` | **1.8.0** | 注册实现：学籍号**后六位** / 借书证号校验、派生 8 位学号、查重、账号创建；证件号错误统一提示 |
-| `captcha/` | `nm-plugin-captcha` | **2.1.0** | 人机验证守卫：Turnstile / Cap 双提供商 |
+| `captcha/` | `nm-plugin-captcha` | **2.2.0** | 人机验证守卫：Turnstile / Cap 双提供商（Boot 4 / Jackson 3） |
 | `pilot/` | `nm-plugin-pilot` | **1.0.0** | 外校试点：学校名额 + 一次性邀请码注册 + 负责人设置 + 管理端接口 |
 
 ## 构建
@@ -23,7 +23,7 @@ mvn -DskipTests package
 # 产物
 #   oauth/target/nm-plugin-oauth-1.2.0.jar
 #   register/target/nm-plugin-register-1.8.0.jar
-#   captcha/target/nm-plugin-captcha-2.1.0.jar
+#   captcha/target/nm-plugin-captcha-2.2.0.jar
 #   pilot/target/nm-plugin-pilot-1.0.0.jar
 ```
 
@@ -54,7 +54,10 @@ mvn -DskipTests package
 
 ## OAuth 插件 v1.1.0 变更
 
-## 人机验证插件 v2.0.0（原 turnstile）
+## 人机验证插件 v2.2.0（原 turnstile）
+
+- 构建基线升级到 **Spring Boot 4.2.1 / Spring Framework 7.1**，JSON 解析从 Jackson 2 迁到 **Jackson 3**
+  （`tools.jackson.*` / `JsonMapper`），宿主不再需要为旧插件保留 Jackson 2 兼容依赖。
 
 - id/名称：`captcha` / 人机验证；`RegistrationGuard` 在注册前校验 token
 - 提供商：`turnstile`（Cloudflare）或 `cap`（自托管，只引核心库 + wasm）
@@ -107,3 +110,8 @@ mvn -DskipTests package
 6. **同步改动**：根 `pom.xml`、本 README 的模块表与产物列表、`.github/workflows/ci.yml` 一并更新；
    改动 SDK 时先在宿主仓库改 `nm-account-plugin-api`，再 `./scripts/sync-sdk.sh`。
 7. **不该做成插件的**：账户、密码、会话、鉴权、页面骨架与主题，属于宿主地基。
+
+## 开源协议
+
+本项目采用 **MIT Non-Commercial License（MIT-NC，MIT 非商业许可）**，见 [LICENSE](LICENSE)。
+非商业用途可自由使用、修改与再分发（保留版权与许可声明）；商业用途需事先取得版权人 **NanmoWeb** 的书面许可。)

@@ -10,8 +10,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 import com.nm.plugin.api.Plugin;
 import com.nm.plugin.api.PluginContext;
 import com.nm.plugin.api.RegistrationGuard;
@@ -70,7 +70,7 @@ public class CaptchaPlugin implements Plugin {
     private static final String LEGACY_SITEKEY = "turnstile.sitekey";
     private static final String LEGACY_SECRET = "turnstile.secret";
 
-    private final ObjectMapper mapper = new ObjectMapper();
+    private final JsonMapper mapper = new JsonMapper();
     private PluginContext ctx;
     private JdbcTemplate jdbc;
     private CapChallenge cap;
@@ -87,7 +87,7 @@ public class CaptchaPlugin implements Plugin {
 
     @Override
     public String version() {
-        return "2.1.0";
+        return "2.2.0";
     }
 
     @Override
