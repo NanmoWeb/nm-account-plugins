@@ -10,7 +10,7 @@
     </parent>
 
     <artifactId>nm-plugin-pilot</artifactId>
-    <version>1.0.0</version>
+    <version>2.0.0</version>
     <name>NM Plugin :: Pilot School</name>
     <description>外校试点插件（学校名额 + 一次性邀请码注册 + 负责人设置 + 管理端面板接口）</description>
 

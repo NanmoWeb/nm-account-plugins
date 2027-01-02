@@ -14,7 +14,7 @@ NM Account 的**插件集合**仓库：包含插件 SDK 契约与四个官方插
 | `oauth/` | `nm-plugin-oauth` | **1.3.0** | OAuth 2.0 授权服务器：授权码 + **PKCE** + **OIDC** + 管理端客户端管理接口 |
 | `register/` | `nm-plugin-register` | **1.8.0** | 注册实现：学籍号**后六位** / 借书证号校验、派生 8 位学号、查重、账号创建；证件号错误统一提示 |
 | `captcha/` | `nm-plugin-captcha` | **2.2.0** | 人机验证守卫：Turnstile / Cap 双提供商（Boot 4 / Jackson 3） |
-| `pilot/` | `nm-plugin-pilot` | **1.0.0** | 外校试点：学校名额 + 一次性邀请码注册 + 负责人设置 + 管理端接口 |
+| `pilot/` | `nm-plugin-pilot` | **2.0.0** | 外校试点：多校名额 + 一次性邀请码注册 + 负责人自助面板 + 管理端建校/发码/作废 |
 
 ## 构建
 
@@ -24,7 +24,7 @@ mvn -DskipTests package
 #   oauth/target/nm-plugin-oauth-1.3.0.jar
 #   register/target/nm-plugin-register-1.8.0.jar
 #   captcha/target/nm-plugin-captcha-2.2.0.jar
-#   pilot/target/nm-plugin-pilot-1.0.0.jar
+#   pilot/target/nm-plugin-pilot-2.0.0.jar
 ```
 
 部署：把上述四个 jar 放进宿主的 `plugins/` 目录并重启（宿主用
@@ -83,21 +83,34 @@ mvn -DskipTests package
 
 `.github/workflows/ci.yml`：JDK 17 + Maven 构建全部模块，上传插件 jar。
 
-## 外校试点插件 v1.0.0
+## 外校试点插件 v2.0.0
 
 - id / 名称：`pilot` / 外校试点
-- 路由：
-  - `GET  /api/pilot/info`：公开，试点学校与剩余名额（不披露邀请码）
-  - `POST /api/pilot/register`：公开，凭一次性邀请码注册（核销 + 建号 + 发放查询码，事务）
-  - `GET  /api/admin/pilot`：管理员，学校名额与邀请码使用情况
-  - `POST /api/admin/pilot/rep`：管理员，登记学校负责人（注册时自动置 `is_rep`）
-- 邀请码格式：两位学校前缀 + `-` + 8 位大写字母或 `2-9`（如 `FF-XXXXXXXX`）
+- 公开路由：
+  - `GET  /api/pilot/info`：试点学校列表与剩余名额（不披露邀请码本身）
+  - `POST /api/pilot/register`：凭一次性邀请码注册（核销 + 建号 + 发放查询码，事务）
+- 负责人自助路由（需登录且为本校负责人，`is_rep` 或 `rep_username` 匹配）：
+  - `GET    /api/pilot/rep`：本校名额、邀请码列表、成员名单
+  - `POST   /api/pilot/rep/codes`：批量生成本校邀请码（受名额与邀请码池约束）
+  - `DELETE /api/pilot/rep/codes/{code}`：作废本校未使用邀请码
+- 管理端路由（管理员）：
+  - `GET    /api/admin/pilot`：全部学校名额（含已发放/已用/未用/剩余）与邀请码
+  - `POST   /api/admin/pilot/rep`：登记学校负责人（允许提前登记尚未注册的用户名）
+  - `POST   /api/admin/pilot/schools`：新增学校并生成名额对应数量的初始邀请码
+  - `PATCH  /api/admin/pilot/schools/{code}`：修改校名 / 名额 / 负责人
+  - `POST   /api/admin/pilot/codes`：批量生成邀请码（`{schoolCode, count}`）
+  - `DELETE /api/admin/pilot/codes/{code}`：作废未使用邀请码
+- 邀请码格式：两位学校前缀 + `-` + 8 位大写字母或 `2-9`（如 `FF-XXXXXXXX`）；
+  前缀存于 `nm_school.prefix`，历史学校缺前缀时从学校代码推断
+- 名额口径：已发放邀请码总数不超过 `quota`；已使用数不超过 `quota`；作废未使用码后
+  可重新生成；名额下调时不能低于已发放邀请码数或已使用数
 - 配置：`plugins.pilot.max-per-minute`（单 IP 每分钟注册提交上限，默认 20）
 - 依赖宿主的两个扩展点（由 `nm-account` 宿主提供）：
   - `SessionAuth`：解析会话、判断管理员
   - `AccountProvisioner`：用户名查重、建号（BCrypt 哈希）、发放 `NM-` 查询码
 - 表结构（`nm_school` / `nm_invite_code` / `nm_user.school_id` / `is_rep`）仍由宿主
-  `schema.sql` 统一初始化；卸载本插件只会关闭接口，不影响已有数据与其他插件。
+  `schema.sql` 统一初始化（v2.0.0 新增 `nm_school.prefix` 列）；卸载本插件只会关闭接口，
+  不影响已有数据与其他插件。
 
 ## 新插件怎么写（准入清单）
 
