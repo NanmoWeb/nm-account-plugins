@@ -6,6 +6,9 @@ import java.security.MessageDigest;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -36,6 +39,9 @@ import org.springframework.web.servlet.function.ServerResponse;
  * access_token（nm_token Cookie 或 Authorization: Bearer）。</p>
  */
 public class OAuthPlugin implements Plugin {
+
+    private static final DateTimeFormatter TIME_FMT =
+            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss").withZone(ZoneId.of("Asia/Shanghai"));
 
     private JdbcTemplate jdbc;
     private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
@@ -307,9 +313,16 @@ public class OAuthPlugin implements Plugin {
             String nonce = codeRow.get("nonce") == null ? "" : String.valueOf(codeRow.get("nonce"));
 
             String accessToken = UUID.randomUUID().toString().replace("-", "");
-            jdbc.update("INSERT INTO oauth_access_token(token, username, client_id, scope, expires_at) "
-                            + "VALUES (?,?,?,?, now() + ?::interval)",
-                    accessToken, username, clientId, scope, tokenTtlHours + " hours");
+            String ip = clientIp(request);
+            String ua = request.headers().asHttpHeaders().getFirst("User-Agent");
+            String device = parseDevice(ua).device();
+            String safeUa = ua == null ? "" : ua.substring(0, Math.min(500, ua.length()));
+            jdbc.update("INSERT INTO oauth_access_token"
+                            + "(token, username, client_id, scope, expires_at, ip, user_agent, device, created_at) "
+                            + "VALUES (?,?,?,?, now() + ?::interval, ?,?,?, now())",
+                    accessToken, username, clientId, scope, tokenTtlHours + " hours",
+                    ip, safeUa, device);
+            recordLoginEvent(username, clientId, ip, ua, device);
 
             Map<String, Object> body = new java.util.LinkedHashMap<>();
             body.put("access_token", accessToken);
@@ -1133,6 +1146,73 @@ public class OAuthPlugin implements Plugin {
             return "?";
         }
         return value.substring(0, 1).toUpperCase();
+    }
+
+    /** 与核心一致的真实 IP 解析优先级。 */
+    private static String clientIp(ServerRequest request) {
+        var headers = request.headers().asHttpHeaders();
+        String cf = headers.getFirst("CF-Connecting-IP");
+        if (cf != null && !cf.isBlank()) return cf.trim();
+        String real = headers.getFirst("X-Real-IP");
+        if (real != null && !real.isBlank()) return real.trim();
+        String fwd = headers.getFirst("X-Forwarded-For");
+        if (fwd != null && !fwd.isBlank()) {
+            String[] parts = fwd.split(",");
+            return parts[parts.length - 1].trim();
+        }
+        return request.remoteAddress().map(a -> a.getHostString()).orElse("未知 IP");
+    }
+
+    private record DeviceInfo(String device, String os, String browser) {
+    }
+
+    private static DeviceInfo parseDevice(String ua) {
+        if (ua == null || ua.isBlank()) return new DeviceInfo("未知设备", "未知系统", "未知浏览器");
+        String os = ua.contains("iPhone") || ua.contains("iPad") ? "iOS"
+                : ua.contains("Android") ? "Android"
+                : ua.contains("Mac OS X") || ua.contains("Macintosh") ? "macOS"
+                : ua.contains("Windows") ? "Windows"
+                : ua.contains("Linux") ? "Linux" : "未知系统";
+        String device = ua.contains("iPad") ? "iPad"
+                : ua.contains("iPhone") ? "iPhone"
+                : ua.contains("Mobile") || ua.contains("Android") ? "手机"
+                : ua.contains("Macintosh") || ua.contains("Mac OS X") ? "Mac"
+                : ua.contains("Windows") ? "Windows 电脑"
+                : ua.contains("Linux") ? "Linux 电脑" : "其他设备";
+        String browser = ua.contains("Edg/") ? "Edge"
+                : ua.contains("OPR/") || ua.contains("Opera") ? "Opera"
+                : ua.contains("Firefox/") ? "Firefox"
+                : ua.contains("Chrome/") || ua.contains("CriOS/") ? "Chrome"
+                : ua.contains("Safari/") ? "Safari"
+                : ua.contains("curl/") ? "curl" : "其他浏览器";
+        return new DeviceInfo(device, os, browser);
+    }
+
+    /** OAuth 授权换令牌时留痕并生成登录提醒（5 分钟内同 IP 去重）。 */
+    private void recordLoginEvent(String username, String clientId, String ip, String ua, String device) {
+        DeviceInfo d = parseDevice(ua);
+        String safeIp = ip == null || ip.isBlank() ? "未知 IP" : ip.trim();
+        String safeUa = ua == null ? "" : ua.substring(0, Math.min(500, ua.length()));
+        jdbc.update("INSERT INTO nm_login_event"
+                        + "(username, event_type, client_id, ip, user_agent, device, os, browser, success, detail) "
+                        + "VALUES (?,?,?,?,?,?,?,?,true,?)",
+                username, "oauth", clientId, safeIp, safeUa, d.device(), d.os(), d.browser(),
+                "授权应用：" + clientId);
+        Integer recent = jdbc.queryForObject(
+                "SELECT count(*) FROM nm_notification WHERE username = ? AND type = 'login_alert' "
+                        + "AND created_at > now() - interval '5 minutes' AND body LIKE ?",
+                Integer.class, username, "%" + safeIp + "%");
+        if (recent != null && recent > 0) return;
+        String clientName = clientId;
+        List<String> names = jdbc.queryForList(
+                "SELECT client_name FROM oauth_client WHERE client_id = ?", String.class, clientId);
+        if (!names.isEmpty() && names.get(0) != null && !names.get(0).isBlank()) {
+            clientName = names.get(0);
+        }
+        String body = "登录时间：" + TIME_FMT.format(Instant.now()) + " (GMT+8)\n"
+                + device + " · " + d.browser() + " · " + safeIp;
+        jdbc.update("INSERT INTO nm_notification(username, type, title, body, source) VALUES (?,?,?,?,?)",
+                username, "login_alert", "登录提醒", body, clientName + " · NM Account");
     }
 
     /** HTML 转义，避免用户名/状态参数注入。 */
